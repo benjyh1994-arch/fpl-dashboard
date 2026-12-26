@@ -1,76 +1,40 @@
-import json
-import os
-import sys
-import urllib.request
+name: Fetch FPL Gameweek
 
-BASE = "https://fantasy.premierleague.com/api"
-TEAM_IDS = [
-    255162, 85529, 1272278, 801831, 1745160,
-    7261470, 801798, 797402, 816187, 5812024,
-]
+on:
+  workflow_dispatch:
+    inputs:
+      gw:
+        description: "Gameweek number (e.g. 16 or 17)"
+        required: true
+        type: string
+        default: "16"
 
-def get_json(url: str) -> dict:
-    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        return json.loads(resp.read().decode("utf-8"))
+permissions:
+  contents: write
 
-def main() -> None:
-    gw = int(sys.argv[1])
+jobs:
+  fetch:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
 
-    bootstrap = get_json(f"{BASE}/bootstrap-static/")
-    players = {
-        str(el["id"]): {
-            "name": el["web_name"],
-            "pos": el["element_type"],
-            "team": el["team"],
-        }
-        for el in bootstrap["elements"]
-    }
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
 
-    live = get_json(f"{BASE}/event/{gw}/live/")
-    gw_points = {
-        str(item["id"]): int(item["stats"]["total_points"])
-        for item in live["elements"]
-    }
+      - name: Fetch GW data
+        run: python fetch_gw.py "${{ inputs.gw }}"
 
-    picks_by_team = {}
-    history_chips = {}
-    for tid in TEAM_IDS:
-        picks_data = get_json(f"{BASE}/entry/{tid}/event/{gw}/picks/")
-        picks_by_team[str(tid)] = picks_data.get("picks", [])
-
-        hist_data = get_json(f"{BASE}/entry/{tid}/history/")
-        history_chips[str(tid)] = hist_data.get("chips", [])
-
-    # 1) Save standalone players + points file (matches gw15_players_and_points.json shape)
-    gw_players_path = f"gw{gw}_players_and_points.json"
-    with open(gw_players_path, "w", encoding="utf-8") as f:
-        json.dump(
-            {"players": players, f"gw{gw}_points": gw_points},
-            f,
-            indent=2,
-            ensure_ascii=False,
-        )
-
-    # 2) Merge into gw1_14_picks_and_points.json (or create if missing)
-    bundle_path = "gw1_14_picks_and_points.json"
-    if os.path.exists(bundle_path):
-        with open(bundle_path, "r", encoding="utf-8") as f:
-            bundle = json.load(f)
-    else:
-        bundle = {}
-
-    bundle[f"gw{gw}"] = {
-        "picks": picks_by_team,
-        "points": gw_points,
-        "chips": history_chips,
-    }
-    with open(bundle_path, "w", encoding="utf-8") as f:
-        json.dump(bundle, f, indent=2, ensure_ascii=False)
-
-    print(f"Saved {gw_players_path} and updated {bundle_path} for GW{gw}")
-
-if __name__ == "__main__":
-    if len(sys.argv) != 2:
-        raise SystemExit("Usage: python fetch_gw.py <gw>")
-    main()
+      - name: Commit updated JSON files
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add gw1_14_picks_and_points.json "gw${{ inputs.gw }}_players_and_points.json"
+          if git diff --staged --quiet; then
+            echo "No changes to commit"
+          else
+            git commit -m "Update FPL data for GW${{ inputs.gw }}"
+            git push
+          fi
