@@ -17,21 +17,23 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Fetch GW data
-        run: python fetch_gw.py "${{ inputs.gw }}"
+        run: |
+          echo "Fetching GW=${{ inputs.gw }}"
+          python fetch_gw.py "${{ inputs.gw }}"
 
       - name: Commit updated JSON files
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add gw1_14_picks_and_points.json "gw${{ inputs.gw }}_players_and_points.json"
+          git add -A
           if git diff --staged --quiet; then
             echo "No changes to commit"
           else
